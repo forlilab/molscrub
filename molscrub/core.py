@@ -138,6 +138,7 @@ class Scrub:
         self.skip_ringfix = (
             skip_ringfix  # not avoiding negative to pass directly to gen3d
         )
+        self.skip_aminefix = skip_aminefix
         self.ring_minimize = ring_minimize
         self.skip_etkdg = skip_etkdg
         self.energy_threshold = energy_threshold
@@ -262,7 +263,8 @@ class Scrub:
                             ring_minimize=self.ring_minimize,
                             energy_threshold=self.energy_threshold,
                             debug=self.debug,
-                            num_etkdg_attempts = self.num_etkdg_attempts
+                            num_etkdg_attempts = self.num_etkdg_attempts, 
+                            skip_aminefix=self.skip_aminefix
                         )
                     except Exception as e:
                         last_exc = e
