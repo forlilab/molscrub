@@ -53,7 +53,7 @@ Basic Options
     part of molscrub, so it's not advisable to use this option. See also: 
     ``--ring_minimize``, ``--energy_threshold``, ``--ff``, ``--max_ff_iter``. 
 
-.. option:: --skip_aminefix
+.. option:: --skip_amineflip
 
     skip the flipping of substituents in non-ring amine groups. 
     When not used, molscrub will generate both conformers of an 

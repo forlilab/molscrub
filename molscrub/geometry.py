@@ -226,7 +226,7 @@ def gen3d(
     energy_threshold=0.5,
     debug=False,
     num_etkdg_attempts = 1,
-    skip_aminefix = False
+    skip_amineflip = False
 ):
 
 
@@ -287,7 +287,7 @@ def gen3d(
 
     # non-ring amine_flips
     swapped_coords = []
-    if not skip_aminefix:
+    if not skip_amineflip:
         from . import amine_flip as am
         # do amine flip for none rings (rings are taken care of above.)
         amines = [a for a in am.find_n_nonRing_substituents(mol) if not a.do_not_flip_p()]
@@ -323,7 +323,7 @@ def gen3d(
         for coords in coords_list:
             print(am.molToXYZ(mol, coords))
 
-    if ring_minimize or not skip_aminefix:
+    if ring_minimize or not skip_amineflip:
         # optimize geometry just in case
         mol, _ = optimize_conformers(mol, ff, max_ff_iter)
         final_mol = mol
