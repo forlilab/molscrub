@@ -295,6 +295,9 @@ def gen3d(
             # starts at 1 to make sure at least one amine is flipped
             # do amine flip for none rings (rings are taken care of above.)
             amines = [a for a in am.find_n_nonRing_substituents(mol) if not a.do_not_flip_p(coord)]
+            if debug:
+                print(f"Amine groups to be flipped for this isomer: {len(amines)}")
+
             for combo_id in range(1, 2**len(amines)):
                 amines_idxs_to_flip = [idx for idx in range(len(amines)) if (combo_id>>idx) & 1] 
                 new_coord = coord.copy()

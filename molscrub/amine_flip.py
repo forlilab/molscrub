@@ -102,7 +102,9 @@ class AmineGroup:
         has_symmetry = len(symmetries) != 0
         if has_symmetry and (
             (num_subs == 3 and len(symmetries[0]) >= 2)
-            or (num_subs == 4 and len(symmetries[0]) >= 3)):
+            or (num_subs == 4 and len(symmetries[0]) >= 3)
+            # 4 subs with 2x2 symmetries
+            or (num_subs == 4 and len(symmetries) == 2 and len(symmetries[0]) == 2 and len(symmetries[1]) == 2) ):
             return True
 
         #  planarity check 
