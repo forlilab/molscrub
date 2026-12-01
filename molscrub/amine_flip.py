@@ -62,18 +62,60 @@ class AmineGroup:
         return len(group)
 
 
-    def do_not_flip_p(self):
+    def _is_planar_amine(self, coords, n_idx, neighbor_idxs, threshold=0.2):
         """
-        determine if present amine should not be flipped;
-        i.e. if there are symmetries. 
+        Return True if a 3-coordinate nitrogen is planar or near-planar.
+
+        Measures the height of N above the plane defined by its three
+        neighbors (angstrom)
+
+        coords: array of shape (N_atoms, 3)
+        n_idx: index of the nitrogen
+        neighbor_idxs: the three atoms bonded to N
+        threshold: height (Angstrom) below which N is considered planar
+        """
+        if len(neighbor_idxs) != 3:
+            raise ValueError("Planarity check requires exactly 3 neighbors")
+
+        a, b, c = (coords[i] for i in neighbor_idxs)
+        normal = np.cross(b - a, c - a)
+        norm_len = np.linalg.norm(normal)
+        if norm_len < 1e-8:
+            # collinear neighbors: degenerate, treat as planar (don't flip)
+            return True
+
+        normal /= norm_len
+        height = abs(np.dot(coords[n_idx] - a, normal))
+        return height < threshold
+
+
+    def do_not_flip_p(self, coords=None, planarity_threshold=0.2):
+        """
+        Determine if the present amine should not be flipped:
+        - if there are symmetries (3 subs: 2 equivalent; 4 subs: 3 equivalent)
+        - if a 3-substituent amine is planar / near-planar
         """
         symmetries = self.equivalent_subs
         num_subs = self.num_subs
+
+        # symmetry check 
         has_symmetry = len(symmetries) != 0
-        # 4 subs must have 3 symmetrical not to flip
-        # 3 subs must have 2 symmetrical not to flip
-        do_not_flip_p = has_symmetry and ((num_subs == 3 and len(symmetries[0]) >= 2) or (num_subs == 4 and len(symmetries[0]) >= 3))
-        return do_not_flip_p
+        if has_symmetry and (
+            (num_subs == 3 and len(symmetries[0]) >= 2)
+            or (num_subs == 4 and len(symmetries[0]) >= 3)):
+            return True
+
+        #  planarity check 
+        if num_subs == 3:
+            if coords is None:
+                coords = self.mol.GetConformer().GetPositions()
+                
+            neighbor_idxs = [i for i in self.sub_idxs if i is not None]
+            if self._is_planar_amine(coords, self.n_idx, neighbor_idxs,
+                            threshold=planarity_threshold):
+                return True
+
+        return False
 
 
 # non-ring amine flips

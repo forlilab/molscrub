@@ -289,11 +289,12 @@ def gen3d(
     swapped_coords = []
     if not skip_amineflip:
         from . import amine_flip as am
-        # do amine flip for none rings (rings are taken care of above.)
-        amines = [a for a in am.find_n_nonRing_substituents(mol) if not a.do_not_flip_p()]
+
         for coord in coords_list:
             # loop over all 2^n combinations of amine flips, but the loop
             # starts at 1 to make sure at least one amine is flipped
+            # do amine flip for none rings (rings are taken care of above.)
+            amines = [a for a in am.find_n_nonRing_substituents(mol) if not a.do_not_flip_p(coord)]
             for combo_id in range(1, 2**len(amines)):
                 amines_idxs_to_flip = [idx for idx in range(len(amines)) if (combo_id>>idx) & 1] 
                 new_coord = coord.copy()
@@ -301,6 +302,7 @@ def gen3d(
                     amine = amines[idx]
                     new_coord = am.swap_substituents(mol, new_coord, amine.n_idx, amine.sub_idxs[0], amine.sub_idxs[1])
                 swapped_coords.append(new_coord)
+        
         coords_list.extend(swapped_coords)
 
     for coords in coords_list:
