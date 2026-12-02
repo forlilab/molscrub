@@ -291,6 +291,7 @@ def gen3d(
         from . import amine_flip as am
 
         for coord in coords_list:
+
             # loop over all 2^n combinations of amine flips, but the loop
             # starts at 1 to make sure at least one amine is flipped
             # do amine flip for none rings (rings are taken care of above.)

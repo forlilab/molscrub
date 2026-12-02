@@ -214,9 +214,11 @@ def get_substituent_tree(mol, root_idx, exclude_idx):
     return substituent
 
 def swap_substituents(mol, coords, n_idx, sub1_idx, sub2_idx):
-
     """
-    Rotate the two substituents around the axis bisecting the angle between the two ring atoms bonded to nitrogen.
+    Rotate the two substituents around the axis bisecting the angle between
+    the two ring atoms bonded to nitrogen. If the nitrogen is an acyclic
+    aniline N (bonded to an aromatic atom), also rotate the N-C(aryl) bond
+    by 180 degrees.
 
     coords: numpy array of shape (N_atoms, 3)
     n_idx: index of nitrogen atom
@@ -227,25 +229,18 @@ def swap_substituents(mol, coords, n_idx, sub1_idx, sub2_idx):
     """
     coords_new = coords.copy()
 
-    # Find the two ring atoms connected to nitrogen
-    ring_neighbors = []
     nitrogen = mol.GetAtomWithIdx(n_idx)
-    neighbors = nitrogen.GetNeighbors()
-    for neighbor in neighbors:
-        idx = neighbor.GetIdx()
-        if idx not in [sub1_idx, sub2_idx]:
-            ring_neighbors.append(neighbor.GetIdx())
+
+    # Find the two ring atoms connected to nitrogen
+    ring_neighbors = [nbr.GetIdx() for nbr in nitrogen.GetNeighbors()
+                      if nbr.GetIdx() not in (sub1_idx, sub2_idx)]
 
     if len(ring_neighbors) != 2:
         raise ValueError("Could not identify two ring atoms bonded to nitrogen")
 
-    r1 = coords[ring_neighbors[0]]
-    r2 = coords[ring_neighbors[1]]
     n = coords[n_idx]
-
-    # Define vectors
-    v1 = r1 - n
-    v2 = r2 - n
+    v1 = coords[ring_neighbors[0]] - n
+    v2 = coords[ring_neighbors[1]] - n
 
     # Axis is bisector of v1 and v2
     bisector = v1 / np.linalg.norm(v1) + v2 / np.linalg.norm(v2)
@@ -253,16 +248,31 @@ def swap_substituents(mol, coords, n_idx, sub1_idx, sub2_idx):
 
     # Get full substituent trees
     group1 = get_substituent_tree(mol, sub1_idx, n_idx)
-    if sub2_idx is not None:
-        group2 = get_substituent_tree(mol, sub2_idx, n_idx)
-    else:
-        group2 = []
+    group2 = (get_substituent_tree(mol, sub2_idx, n_idx)
+              if sub2_idx is not None else [])
 
-    for sub_group in [group1, group2]:
-        for atom_idx in sub_group:
-            vec = coords[atom_idx] - n
-            rotated_vec = np.dot(rotation_matrix(bisector, math.pi), vec)
-            coords_new[atom_idx] = n + rotated_vec
+    R = rotation_matrix(bisector, math.pi)
+    for atom_idx in group1 + group2:
+        coords_new[atom_idx] = n + R @ (coords[atom_idx] - n)
+
+    # --- Aniline check: rotate about the N-C(aryl) bond ---
+    if not nitrogen.IsInRing():
+        aryl_idx = next((nbr.GetIdx() for nbr in nitrogen.GetNeighbors()
+                         if nbr.GetIsAromatic()), None)
+
+        if aryl_idx is not None:
+            # Axis runs from N to the aryl carbon (uses the post-swap coords)
+            n_new = coords_new[n_idx]
+            axis = coords_new[aryl_idx] - n_new
+            axis /= np.linalg.norm(axis)
+            R_aryl = rotation_matrix(axis, math.pi)
+
+            # Everything on the N side of the bond, i.e. all other N substituents
+            for nbr in nitrogen.GetNeighbors():
+                if nbr.GetIdx() == aryl_idx:
+                    continue
+                for atom_idx in get_substituent_tree(mol, nbr.GetIdx(), n_idx):
+                    coords_new[atom_idx] = n_new + R_aryl @ (coords_new[atom_idx] - n_new)
 
     return coords_new
 
