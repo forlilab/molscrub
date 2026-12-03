@@ -1,7 +1,7 @@
 from rdkit import Chem
 import numpy as np
 import math
-from .utils import rotation_matrix
+from .utils import rotation_matrix, dihedral
 
 from dataclasses import dataclass, field
 from typing import Literal
@@ -14,6 +14,7 @@ class AmineGroup:
     Dataclass to store substituents of non-ring
     amine groups. 
     """
+
     mol: Chem.Mol
     n_idx: int # index of nitrogen atom
     num_subs: Literal[3,4]  # number of atoms linked to M. can only be 3 or 4. 
@@ -118,6 +119,28 @@ class AmineGroup:
                 return True
 
         return False
+
+
+    def improper_dihedral(self, coords=None, sub_idxs=None):
+        """
+        Improper dihedral of the amine, defined as the torsion
+        (sub_a, sub_b, sub_c, N).
+
+        - 0 degrees: N is in the plane of its substituents (planar amine).
+        - Magnitude grows with pyramidalization; the sign encodes the
+          handedness of the pyramid, so it flips when the amine is inverted
+        """
+        if coords is None:
+            coords = self.mol.GetConformer().GetPositions()
+
+        if sub_idxs is None:
+            real = [i for i in self.sub_idxs if i is not None]
+            sub_idxs = real[:3]
+        if len(sub_idxs) != 3:
+            raise ValueError("Improper dihedral needs exactly 3 substituent indices")
+
+        a, b, c = (coords[i] for i in sub_idxs)
+        return dihedral(a, b, c, coords[self.n_idx])
 
 
 # non-ring amine flips

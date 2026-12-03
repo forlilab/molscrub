@@ -17,7 +17,8 @@ from rdkit.Chem.rdchem import Mol
 from rdkit.Chem import AllChem
 
 from .ringfix import fix_rings
-from .utils import find_best_conformer, optimize_conformers
+from .utils import find_best_conformer, optimize_conformers, optimize_coords
+import numpy as np
 
 
 def constrained_embeding(
@@ -301,11 +302,33 @@ def gen3d(
 
             for combo_id in range(1, 2**len(amines)):
                 amines_idxs_to_flip = [idx for idx in range(len(amines)) if (combo_id>>idx) & 1] 
+                if debug:
+                    print(f"Now flipping amines: {amines_idxs_to_flip}")
+
                 new_coord = coord.copy()
+                old_dihedrals = []
                 for idx in amines_idxs_to_flip:
                     amine = amines[idx]
+                    # all must flip. if one fails to flip, then the whole batch is rejected.
+                    # only check for amines with 3 subs. otherwise just assume it's flipped
+                    old_dihedrals.append(amine.improper_dihedral(new_coord))
                     new_coord = am.swap_substituents(mol, new_coord, amine.n_idx, amine.sub_idxs[0], amine.sub_idxs[1])
-                swapped_coords.append(new_coord)
+
+                # optimize coords here and check for flips
+                # do no optimize later. 
+                new_coord = optimize_coords(mol, new_coord)
+                new_dihedrals = []
+                for idx in amines_idxs_to_flip:
+                    amine = amines[idx]
+                    new_dihedrals.append(amine.improper_dihedral(new_coord))
+
+                flipped = len(old_dihedrals) == len(new_dihedrals) and all(x * y < 0 for x, y in zip(old_dihedrals, new_dihedrals))
+                if debug:
+                    print ("Dihedral check:")
+                    print(old_dihedrals, new_dihedrals, flipped)
+
+                if flipped:
+                    swapped_coords.append(new_coord)
         
         coords_list.extend(swapped_coords)
 
@@ -319,17 +342,13 @@ def gen3d(
             f"ff is {ff} but must be 'uff', 'mmff94', 'mmff94s', or 'espaloma'"
         )
 
-    # if ring_minimize is used, then don't do the optimization again
-    # instead just return what was given. 
-
-
     if (debug):
         from . import amine_flip as am
         print("XYZ coordinates produced by ringfix")
         for coords in coords_list:
             print(am.molToXYZ(mol, coords))
 
-    if ring_minimize or not skip_amineflip:
+    if ring_minimize:
         # optimize geometry just in case
         mol, _ = optimize_conformers(mol, ff, max_ff_iter)
         final_mol = mol
