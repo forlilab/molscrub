@@ -93,19 +93,13 @@ class AmineGroup:
     def do_not_flip_p(self, coords=None, planarity_threshold=0.2):
         """
         Determine if the present amine should not be flipped:
-        - if there are symmetries (3 subs: 2 equivalent; 4 subs: 3 equivalent)
+        - if any two substituents are symmetry-equivalent
         - if a 3-substituent amine is planar / near-planar
         """
-        symmetries = self.equivalent_subs
         num_subs = self.num_subs
 
-        # symmetry check 
-        has_symmetry = len(symmetries) != 0
-        if has_symmetry and (
-            (num_subs == 3 and len(symmetries[0]) >= 2)
-            or (num_subs == 4 and len(symmetries[0]) >= 3)
-            # 4 subs with 2x2 symmetries
-            or (num_subs == 4 and len(symmetries) == 2 and len(symmetries[0]) == 2 and len(symmetries[1]) == 2) ):
+        # no flip if any two subs are rank equivalent
+        if self.has_symmetry:
             return True
 
         #  planarity check 
