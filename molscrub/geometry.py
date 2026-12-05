@@ -291,6 +291,12 @@ def gen3d(
     if not skip_amineflip:
         from . import amine_flip as am
 
+        # Ringfixes produce distortions, and final minimization is skipped
+        # when amine flips are active.
+        # Without ringfixes, the conformer was minimized by find_best_conformer
+        # but this step shall cost few iterations
+        coords_list = [optimize_coords(mol, coord) for coord in coords_list]
+
         for coord in coords_list:
 
             # loop over all 2^n combinations of amine flips, but the loop
