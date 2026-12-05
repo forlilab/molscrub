@@ -352,6 +352,9 @@ def gen3d(
         # optimize geometry just in case
         mol, _ = optimize_conformers(mol, ff, max_ff_iter)
         final_mol = mol
+    elif not skip_amineflip:
+        # optimization already done. 
+        final_mol = mol
     else:
         if ff == "espaloma":
             if espaloma is None:
@@ -369,7 +372,10 @@ def gen3d(
             energies = [e[1] for e in _energies]
 
         
-        best_energy_index = min(zip(cids, energies), key=lambda x: x[1])[0]
+        # consider every conformer 
+        # holds the ids from the initial embedding
+        conf_ids = [c.GetId() for c in mol.GetConformers()]
+        best_energy_index = min(zip(conf_ids, energies), key=lambda x: x[1])[0]
         final_mol = _ConfToMol(mol, best_energy_index)
 
     return final_mol
