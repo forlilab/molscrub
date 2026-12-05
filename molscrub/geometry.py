@@ -17,7 +17,8 @@ from rdkit.Chem.rdchem import Mol
 from rdkit.Chem import AllChem
 
 from .ringfix import fix_rings
-from .utils import find_best_conformer
+from .utils import find_best_conformer, optimize_conformers, optimize_coords
+import numpy as np
 
 
 def constrained_embeding(
@@ -225,7 +226,8 @@ def gen3d(
     ring_minimize=False,
     energy_threshold=0.5,
     debug=False,
-    num_etkdg_attempts = 1
+    num_etkdg_attempts = 1,
+    skip_amineflip = False
 ):
 
 
@@ -283,7 +285,59 @@ def gen3d(
     else:
         coords_list = []
         [coords_list.extend(fix_rings(mol, c, ring_minimize, energy_threshold, debug=debug, max_ff_iter=max_ff_iter, ff=ff)) for c in etkdg_coords]
-   
+
+    # non-ring amine_flips
+    swapped_coords = []
+    if not skip_amineflip:
+        from . import amine_flip as am
+
+        # Ringfixes produce distortions, and final minimization is skipped
+        # when amine flips are active.
+        # Without ringfixes, the conformer was minimized by find_best_conformer
+        # but this step shall cost few iterations
+        coords_list = [optimize_coords(mol, coord) for coord in coords_list]
+
+        for coord in coords_list:
+
+            # loop over all 2^n combinations of amine flips, but the loop
+            # starts at 1 to make sure at least one amine is flipped
+            # do amine flip for none rings (rings are taken care of above.)
+            amines = [a for a in am.find_n_nonRing_substituents(mol) if not a.do_not_flip_p(coord)]
+            if debug:
+                print(f"Amine groups to be flipped for this isomer: {len(amines)}")
+
+            for combo_id in range(1, 2**len(amines)):
+                amines_idxs_to_flip = [idx for idx in range(len(amines)) if (combo_id>>idx) & 1] 
+                if debug:
+                    print(f"Now flipping amines: {amines_idxs_to_flip}")
+
+                new_coord = coord.copy()
+                old_dihedrals = []
+                for idx in amines_idxs_to_flip:
+                    amine = amines[idx]
+                    # all must flip. if one fails to flip, then the whole batch is rejected.
+                    # only check for amines with 3 subs. otherwise just assume it's flipped
+                    old_dihedrals.append(amine.improper_dihedral(new_coord))
+                    new_coord = am.swap_substituents(mol, new_coord, amine.n_idx, amine.sub_idxs[0], amine.sub_idxs[1])
+
+                # optimize coords here and check for flips
+                # do no optimize later. 
+                new_coord = optimize_coords(mol, new_coord)
+                new_dihedrals = []
+                for idx in amines_idxs_to_flip:
+                    amine = amines[idx]
+                    new_dihedrals.append(amine.improper_dihedral(new_coord))
+
+                flipped = len(old_dihedrals) == len(new_dihedrals) and all(x * y < 0 for x, y in zip(old_dihedrals, new_dihedrals))
+                if debug:
+                    print ("Dihedral check:")
+                    print(old_dihedrals, new_dihedrals, flipped)
+
+                if flipped:
+                    swapped_coords.append(new_coord)
+        
+        coords_list.extend(swapped_coords)
+
     for coords in coords_list:
         c = Chem.Conformer(mol.GetNumAtoms())
         for i, (x, y, z) in enumerate(coords):
@@ -294,10 +348,6 @@ def gen3d(
             f"ff is {ff} but must be 'uff', 'mmff94', 'mmff94s', or 'espaloma'"
         )
 
-    # if ring_minimize is used, then don't do the optimization again
-    # instead just return what was given. 
-
-
     if (debug):
         from . import amine_flip as am
         print("XYZ coordinates produced by ringfix")
@@ -305,6 +355,11 @@ def gen3d(
             print(am.molToXYZ(mol, coords))
 
     if ring_minimize:
+        # optimize geometry just in case
+        mol, _ = optimize_conformers(mol, ff, max_ff_iter)
+        final_mol = mol
+    elif not skip_amineflip:
+        # optimization already done. 
         final_mol = mol
     else:
         if ff == "espaloma":
@@ -323,7 +378,10 @@ def gen3d(
             energies = [e[1] for e in _energies]
 
         
-        best_energy_index = min(zip(cids, energies), key=lambda x: x[1])[0]
+        # consider every conformer 
+        # holds the ids from the initial embedding
+        conf_ids = [c.GetId() for c in mol.GetConformers()]
+        best_energy_index = min(zip(conf_ids, energies), key=lambda x: x[1])[0]
         final_mol = _ConfToMol(mol, best_energy_index)
 
     return final_mol

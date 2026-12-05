@@ -11,7 +11,7 @@ import random
 
 from .openff_toolkit import EspalomaMinimizer
 
-def optimize_conformers(mol: Mol, ff: str="mmff94", max_ff_iter: int = 400):
+def optimize_conformers(mol: Mol, ff: str="mmff94", max_ff_iter: int = 400, fixed_idxs=()) :
     optimized_energies = []
     
     mol = Chem.Mol(mol) # create copy
@@ -26,15 +26,18 @@ def optimize_conformers(mol: Mol, ff: str="mmff94", max_ff_iter: int = 400):
 
 
             if ff=="mmff94" and AllChem.MMFFHasAllMoleculeParams(mol):
-                field : ForceField = AllChem.MMFFGetMoleculeForceField(mol, 
+                field : ForceField = AllChem.MMFFGetMoleculeForceField(mol,
                                                             AllChem.MMFFGetMoleculeProperties(mol,mmffVariant='MMFF94'), 
                                                             confId=conf_id)
             elif ff=="mmff94s" and AllChem.MMFFHasAllMoleculeParams(mol):
-                field : ForceField = AllChem.MMFFGetMoleculeForceField(mol, 
+                field : ForceField = AllChem.MMFFGetMoleculeForceField(mol,
                                                             AllChem.MMFFGetMoleculeProperties(mol,mmffVariant='MMFF94s'), 
                                                             confId=conf_id)
             else:
                 field : ForceField = AllChem.UFFGetMoleculeForceField(mol, confId=conf_id)
+
+            for i in fixed_idxs:
+                field.AddFixedPoint(i)
         
             success = field.Minimize(maxIts=max_ff_iter)
             energy = 0.0
@@ -49,6 +52,35 @@ def optimize_conformers(mol: Mol, ff: str="mmff94", max_ff_iter: int = 400):
                 optimized_energies.append((conf_id, energy))
     
     return mol, optimized_energies
+
+
+def optimize_coords(mol, coords: np.ndarray, ff: str = "mmff94s", max_ff_iter: int = 400, fixed_ids = ()):
+    """
+    Optimize one set of 3D coordinates (N_atoms, 3) for mol with an RDKit
+    force field ('mmff94', 'mmff94s' or 'uff'). Returns the optimized
+    coordinates. The input mol is not modified.
+    """
+    work = Chem.Mol(mol, quickCopy=True)
+    conf = Chem.Conformer(work.GetNumAtoms())
+    conf.SetPositions(np.asarray(coords, dtype=float))
+    work.AddConformer(conf, 0)
+
+    if ff.lower() == "mmff94" and AllChem.MMFFHasAllMoleculeParams(work):
+        field : ForceField = AllChem.MMFFGetMoleculeForceField(work, 
+                                                    AllChem.MMFFGetMoleculeProperties(work,mmffVariant='MMFF94'), 
+                                                    )
+    elif ff.lower() == "mmff94s" and AllChem.MMFFHasAllMoleculeParams(work):
+        field : ForceField = AllChem.MMFFGetMoleculeForceField(work, 
+                                                    AllChem.MMFFGetMoleculeProperties(work,mmffVariant='MMFF94s'),
+                                                    )
+    else:
+        field : ForceField = AllChem.UFFGetMoleculeForceField(work)
+
+    for i in fixed_ids:
+        field.AddFixedPoint(i)
+
+    field.Minimize(maxIts=max_ff_iter)
+    return work.GetConformer().GetPositions()
 
 def add_conformers_to_mol(mol: Mol, conf_coords_list):
     mol = Chem.Mol(mol)  # Make a copy to avoid modifying the original mol
@@ -138,3 +170,18 @@ def rotation_matrix(axis, theta):
     return np.array([[aa + bb - cc - dd, 2 * (bc + ad), 2 * (bd - ac)],
                      [2 * (bc - ad), aa + cc - bb - dd, 2 * (cd + ab)],
                      [2 * (bd + ac), 2 * (cd - ab), aa + dd - bb - cc]])
+
+
+def norm(v):
+    return v / np.sqrt(np.dot(v, v))
+
+def dihedral(A,B,C,D):
+    """Calculate dihedral considering A in the beggining"""
+    A, B, C, D = [np.array(x) for x in (A,B,C,D)]
+    b1 = B - A
+    b2 = C - B
+    b3 = D - C
+    temp = np.linalg.norm(b2) * b1
+    y = np.dot(temp, np.cross(b2, b3))
+    x = np.dot(np.cross(b1, b2), np.cross(b2, b3))
+    return np.arctan2(y, x)
