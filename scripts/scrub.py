@@ -11,13 +11,12 @@ import pathlib
 import sys
 
 from molscrub import Scrub
-from molscrub import SMIMolSupplierWrapper
+from molscrub.storage import SMIMolSupplierWrapper, MolSupplier, HDF5Writer, SDWriter
 from molscrub.core import load_model
 from molscrub.storage import read_spreadsheet
 
 from rdkit import Chem
 from rdkit import RDLogger
-from rdkit.Chem import rdMolInterchange
 
 
 Chem.SetDefaultPickleProperties(Chem.PropertyPickleOptions.MolProps |
@@ -41,173 +40,8 @@ except ModuleNotFoundError as e:
     _got_tomllib = False
 
 
-class SDWriter:
-    """support Python's `with` statement and always write all conformers"""
-
-    def __init__(self, filename):
-        self.filename = filename
-
-    def __enter__(self):
-        self.rdkit_sdwriter = Chem.SDWriter(self.filename)
-        self.counter_mol_group = 0
-        return self
-
-    def __exit__(self, *args):
-        self.rdkit_sdwriter.close()
-
-    def write_mols(self, mol_group, add_suffix=False, add_serial_suffix=False):
-
-        add_suffix |= add_serial_suffix
-        if add_suffix and len(mol_group) > 0:
-            if mol_group[0].HasProp("_Name"):
-                name = mol_group[0].GetProp("_Name") # assumes all mols have same name, which they should
-            else:
-                name = ""
-        nr_isomers = len(mol_group)
-        serial_suffix = 0
-        for i, mol in enumerate(mol_group):
-            nr_confs = mol.GetNumConformers()
-            for j in range(mol.GetNumConformers()):
-                mol.SetProp("ScrubInfo", json.dumps({
-                    "isomerGroup": self.counter_mol_group,
-                    "isomerId": i,
-                    "confId": j,
-                    "nr_conformers:":  mol.GetNumConformers(),
-                    "nr_isomers:":  nr_isomers,
-                }))
-                mol.SetProp("MolScrub_args", command_str) # what command was used to run molscrub
-                if add_serial_suffix:
-                    serial_suffix += 1
-                    if nr_isomers > 1 or nr_confs > 1:
-                        mol.SetProp("_Name", name + "_%d" % serial_suffix)
-                elif add_suffix:
-                    if nr_isomers > 1 and nr_confs > 1:
-                        suffix = "_i%d-c%d" % (i, j)
-                    elif nr_isomers > 1 and nr_confs <= 1:
-                        suffix = "_i%d" % i
-                    elif nr_isomers <= 1 and nr_confs > 1:
-                        suffix = "_c%d" % j
-                    else:
-                        suffix = ""
-                    mol.SetProp("_Name", name + suffix)
-                self.rdkit_sdwriter.write(mol, confId=j)
-        self.counter_mol_group += 1
 
 
-class HDF5Writer:
-
-    def __init__(self, filename):
-        self.filename = filename
-
-    def __enter__(self):
-        self.h5file = h5py.File(self.filename, "w")
-        dt = h5py.string_dtype()
-        self.mols = self.h5file.create_dataset("mols", (0,), maxshape=(None,), dtype=dt, chunks=True)
-        self.group_id = self.h5file.create_dataset("group_id", (0,), maxshape=(None,), dtype="i8", chunks=True)
-        self.counter_mol_group = 0
-        return self
-
-    def __exit__(self, *args):
-        self.h5file.close()
-
-    def write_mols(self, mol_group, add_suffix=False, add_serial_suffix=False):
-        nr_isomers = len(isomer_list)
-        serial_suffix = 0
-        for i, mol in enumerate(mol_group):
-            nr_confs = mol.GetNumConformers()
-            if add_serial_suffix:
-                if nr_isomers > 1 or nr_confs > 1:
-                    serial_suffix += 1
-                    mol.SetProp("_Name", name + "_%d" % serial_suffix)
-            elif add_suffix:
-                if mol.HasProp("_Name"):
-                    name = mol.GetProp("_Name")
-                else:
-                    name = ""
-                if len(mol_group) > 1:
-                    suffix = "_i%d" % len(mol_group)
-                else:
-                    suffix = ""
-                mol.SetProp("_Name", name + suffix)
-                mol.SetProp("MolScrub_args", command_str)
-            index = self.mols.shape[0]
-            self.mols.resize((index + 1, ))
-            self.mols[index] = rdMolInterchange.MolToJSON(mol)
-            self.group_id.resize((index + 1, ))
-            self.group_id[index] = self.counter_mol_group
-        self.counter_mol_group += 1
-
-
-class MolSupplier:
-    """wraps other suppliers (e.g. Chem.SDMolSupplier) to change non-integer
-        molecule names to integers, and to set rdkit mol names from properties
-    """
-
-    def __init__(self, supplier, name_from_prop=None, rename_to_int=False, nr_digits=10, drop_duplicate_names=False):
-        self.supplier = supplier
-        self.name_from_prop = name_from_prop
-        self.rename_to_int = rename_to_int
-        self.nr_digits = nr_digits
-        self.drop_duplicate_names = drop_duplicate_names
-        self.counter_to_names = {}
-        self.names = set()
-        self.counter = 0
-        
-    def __iter__(self):
-        self.supplier.reset()
-        return self
-
-    def __next__(self):
-        mol = self.supplier.__next__()
-        if mol is None:
-            return mol
-        if self.name_from_prop:
-            name = mol.GetProp(self.name_from_prop)
-            mol.SetProp("_Name", name)
-        if self.drop_duplicate_names:
-            name = mol.GetProp("_Name")
-            if name in self.names:
-                is_repeated = True
-                while is_repeated:
-                    mol = self.supplier.__next__()
-                    if mol is None:
-                        return mol
-                    name = mol.GetProp("_Name")
-                    is_repeated = name in self.names
-            self.names.add(name)
-        if self.rename_to_int:
-            name = mol.GetProp("_Name")
-            newname = self._rename(name)
-            mol.SetProp("_Name", newname)
-        return mol
-        
-    def _rename(self, name):
-        """rename if name is not an integer, or a sequence of alphabet chars
-            followed by an integer."""
-
-        # special case for Enamine's molecules
-        if name.startswith("PV-") and name[3:].isdigit():
-            return "PV" + name[3:] # remove dash from Enamine's PV-000000000000
-        is_good = False
-        if name.isalnum():
-            # make sure all letters preceed the decimals, no mix
-            is_good = True
-            num_started = False
-            for c in name:
-                num_started |= c.isdecimal()
-                if num_started and not c.isdecimal():
-                    is_good = False
-                    break
-        if is_good:
-            return name
-        
-        self.counter += 1
-        #if name in self.names:
-        #    raise RuntimeError("repeated molecule name: %s" % name)
-        #self.names[name] = self.counter
-        self.counter_to_names[self.counter] = name
-        tmp = "RN%0" + "%d" % self.nr_digits + "d"
-        return tmp % self.counter
 
 
 def get_info_str(counter):
@@ -369,6 +203,7 @@ else:
         print("The SMILES might be incorrect.")
         print("If you want to pass a filename, its extension must be .sdf/.mol/.smi/.smiles/.cxsmiles")
         sys.exit()
+    mol.SetProp("MolScrub_args", command_str)
     supplier = [mol]
 
 if args.template is not None:
@@ -519,17 +354,21 @@ if args.write_failed_mols is not None:
 else:
      sdwriter_failures = None
 
-def wrapper_scrub(input_mol):
+def wrapper_scrub(args):
     '''
     wrapper to the scrub function. This is needed for parallelism to work
     '''
+    i, input_mol = args
     mols, log = scrub.scrub_and_catch_errors(input_mol)
-    return mols, log
+    return i, mols, log
 
 if __name__ == '__main__':
-    with Writer(args.out_fname) as w:
+    additional_props = {"MolScrub_args": command_str}
+    with Writer(args.out_fname, additional_props) as w:
         if args.cpu == 1:
-            for input_mol in supplier:
+            for i,input_mol in enumerate(supplier):
+                if i==0: # add args to first result only
+                    input_mol.SetProp("MolScrub_args", command_str)
                 isomer_list, log = scrub.scrub_and_catch_errors(input_mol)
                 write_and_log(isomer_list, log, counter, w, sdwriter_failures)
         else:
@@ -537,9 +376,11 @@ if __name__ == '__main__':
                 nr_proc = multiprocessing.cpu_count()
             else:
                 nr_proc = args.cpu
-            
+
             p = multiprocessing.Pool(nr_proc - 1) # leave 1 for main process
-            for (isomer_list, log) in p.imap_unordered(wrapper_scrub, supplier):
+            for (i, isomer_list, log) in p.imap_unordered(wrapper_scrub, enumerate(supplier)):
+                if i==0: # add args to first result only
+                    isomer_list[0].SetProp("MolScrub_args", command_str)
                 write_and_log(isomer_list, log, counter, w, sdwriter_failures)
             p.close()
             p.join()
