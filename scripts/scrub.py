@@ -1,6 +1,7 @@
 #!/usr/bin/env python
 
 import argparse
+import shlex
 import io
 import json
 import multiprocessing
@@ -74,6 +75,7 @@ class SDWriter:
                     "nr_conformers:":  mol.GetNumConformers(),
                     "nr_isomers:":  nr_isomers,
                 }))
+                mol.SetProp("MolScrub_args", command_str) # what command was used to run molscrub
                 if add_serial_suffix:
                     serial_suffix += 1
                     if nr_isomers > 1 or nr_confs > 1:
@@ -127,6 +129,7 @@ class HDF5Writer:
                 else:
                     suffix = ""
                 mol.SetProp("_Name", name + suffix)
+                mol.SetProp("MolScrub_args", command_str)
             index = self.mols.shape[0]
             self.mols.resize((index + 1, ))
             self.mols[index] = rdMolInterchange.MolToJSON(mol)
@@ -280,6 +283,9 @@ geom.add_argument("--num_etkdg_attempts", help="number of times to retry conform
 
 # parse cli
 args = parser.parse_known_args()[0]
+
+# get command string
+command_str = shlex.join(sys.argv[1:])
 
 # parse toml
 if args.config is not None:
