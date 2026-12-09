@@ -211,9 +211,8 @@ class MolSupplier:
 class SDWriter:
     """support Python's `with` statement and always write all conformers"""
 
-    def __init__(self, filename, additional_props):
+    def __init__(self, filename):
         self.filename = filename
-        self.additional_props = additional_props # dictionary
 
     def __enter__(self):
         self.rdkit_sdwriter = Chem.SDWriter(self.filename)
@@ -264,9 +263,8 @@ class SDWriter:
 
 class HDF5Writer:
 
-    def __init__(self, filename, additional_props):
+    def __init__(self, filename):
         self.filename = filename
-        self.additional_props = additional_props
 
     def __enter__(self):
         self.h5file = h5py.File(self.filename, "w")

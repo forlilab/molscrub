@@ -363,8 +363,7 @@ def wrapper_scrub(args):
     return i, mols, log
 
 if __name__ == '__main__':
-    additional_props = {"MolScrub_args": command_str}
-    with Writer(args.out_fname, additional_props) as w:
+    with Writer(args.out_fname) as w:
         if args.cpu == 1:
             for i,input_mol in enumerate(supplier):
                 if i==0: # add args to first result only
