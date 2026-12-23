@@ -107,7 +107,6 @@ class AcidBaseConjugator:
         Currently only one model is supported, but this may be expanded
         in the future. 
         """
-
         # just so we don't modify mol in place. 
         modified_mol = Chem.Mol(input_mol)
 
@@ -216,37 +215,43 @@ class AcidBaseConjugator:
         # average pkas between complementary pairs; replace individual pkas with average one
         # return rxn_info with updated "averaged" pkas. 
 
+        state_smiles = [Chem.MolToSmiles(m, canonical=True) for m in self.all_states]
+
         for pair in pairs_list:
             i,j = pair.pair
-            atom_idx_i, atom_idx_j = pair.atom_pairs
-            # rxns_i: list[RxnInfo] = rxn_info[i]
-            # rxns_j: list[RxnInfo] = rxn_info[j]
 
-            # loop over sites / aka reactions
-            saved_i = None
-            saved_j = None 
+            # compute pkas for every site of both states (once)
+            for idx in (i, j):
+                for r in rxn_info[idx]:
+                    if r["ml_pka"] is None:
+                        r["ml_pka"] = self.calculate_pka(r["original"], r, model=self.pka_model)[0]
 
-            for ir,r in enumerate(rxn_info[i]):
-                if r["ml_pka"] is None:
-                    ml_pka = self.calculate_pka(r["original"], r, model=self.pka_model)[0]
-                    rxn_info[i][ir]["ml_pka"] = ml_pka
-                if r["reactant_atom"] == atom_idx_i:
-                    saved_i = ir
-            for jr, r in enumerate(rxn_info[j]):
-                if r["ml_pka"] is None:
-                    ml_pka = self.calculate_pka(r["original"], r, model=self.pka_model)[0]
-                    rxn_info[j][jr]["ml_pka"] = ml_pka
-                if r["reactant_atom"] == atom_idx_j:
-                    saved_j = jr
+            # Find the reaction in i that yields j, and the one in j that yields i.
+            # Match on product SMILES, not on the reacting atom index: get_rxn_info
+            # keeps one site per unique product, so for symmetry-equivalent sites
+            # (e.g. the two O- of a phosphonate) the atom it keeps can differ from
+            # the atom recorded in the pair.
+            rxn_i = self._find_rxn_to(rxn_info[i], state_smiles[j])
+            rxn_j = self._find_rxn_to(rxn_info[j], state_smiles[i])
+            if rxn_i is None or rxn_j is None:
+                # no reverse reaction for this pair; keep the individual pkas
+                continue
 
-            # now average pkas using saved indices.
-            mean_pka = (rxn_info[i][saved_i]["ml_pka"] + rxn_info[j][saved_j]["ml_pka"]) / 2.0
-            rxn_info[i][saved_i]["ml_pka"] = mean_pka
-            rxn_info[j][saved_j]["ml_pka"] = mean_pka
-            rxn_info[i][saved_i]["averaged"] = True 
-            rxn_info[j][saved_j]["averaged"] = True
+            mean_pka = (rxn_i["ml_pka"] + rxn_j["ml_pka"]) / 2.0
+            rxn_i["ml_pka"] = mean_pka
+            rxn_j["ml_pka"] = mean_pka
+            rxn_i["averaged"] = True
+            rxn_j["averaged"] = True
 
         return rxn_info
+
+    @staticmethod
+    def _find_rxn_to(rxns: list[RxnInfo], target_smiles: str) -> RxnInfo | None:
+        """return the reaction in rxns whose product is target_smiles, or None"""
+        for r in rxns:
+            if Chem.MolToSmiles(r["product"], canonical=True) == target_smiles:
+                return r
+        return None
 
     def mol_comparisons(self, mol1, mol2):
         """
