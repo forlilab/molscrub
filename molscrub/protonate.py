@@ -379,18 +379,21 @@ class AcidBaseConjugator:
         for now only one model is supported, but this may be updated in the future
         """
         
-        x = self._prepare_data_for_model(mol, rxn_info)
+        x = self._prepare_data_for_model(mol, rxn_info, feature_names=model.feature_names_in_)
 
-        # filter model features if newer rdkit version includes more. 
+        # order columns as the model expects them
         x = x[model.feature_names_in_]
 
         pka = model.predict(x)
         return pka
         
 
-    def _prepare_data_for_model(self, mol, rxn_info):
+    def _prepare_data_for_model(self, mol, rxn_info, feature_names=None):
         """
         prepares data for input into the ml_model, using pandas
+
+        feature_names: features used by the model. Only rdkit descriptors
+            in this list are computed. If None, all descriptors are computed.
         """
 
         # rules
@@ -403,7 +406,7 @@ class AcidBaseConjugator:
         expanded_cols.columns = [f'encoding{i+1}' for i in range(expanded_cols.shape[1])] 
 
         # rdkit descriptors
-        descriptors = self.getMolDescriptors(mol)
+        descriptors = self.getMolDescriptors(mol, descriptor_names=feature_names)
         desc_df = pd.DataFrame([descriptors])
 
 
@@ -450,13 +453,21 @@ class AcidBaseConjugator:
 
         return atom_charge
 
-    def getMolDescriptors(self, mol, missingVal=None):
-        ''' calculate the full list of descriptors for a molecule
-        
+    def getMolDescriptors(self, mol, descriptor_names=None, missingVal=None):
+        ''' calculate rdkit descriptors for a molecule
+
+            descriptor_names: names to compute. Names that are not rdkit
+                descriptors (e.g. other model features) are ignored.
+                If None, all rdkit descriptors are computed.
             missingVal is used if the descriptor cannot be calculated
         '''
+        if descriptor_names is None:
+            desc_list = Descriptors._descList
+        else:
+            wanted = set(descriptor_names)
+            desc_list = [(nm, fn) for nm, fn in Descriptors._descList if nm in wanted]
         res = {}
-        for nm,fn in Descriptors._descList:
+        for nm,fn in desc_list:
             # some of the descriptor fucntions can throw errors if they fail, catch those here:
             try:
                 val = fn(mol)
