@@ -120,7 +120,6 @@ def load_model(model_name=DEFAULT_MODEL):
     "etr2.joblib"). Downloads it into the cache directory if it is not
     there yet.
     """
-    print("jani debug model name", model_name)
     return joblib.load(verify_model(model_name))
 
 
