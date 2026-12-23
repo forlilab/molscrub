@@ -21,61 +21,107 @@ from .geometry import gen3d
 from .protonate import enumerate_stereoisomers
 
 import joblib
+import os
+import re
 import tempfile
+import urllib.error
 import urllib.request
-import shutil
 from pathlib import Path
 
 
-#handle pka model downloading. 
-MODEL_URL = "https://github.com/forlilab/pkaPrediction/raw/refs/heads/main/models/ETR_latest_compressed.joblib"
-MODEL_FILENAME = "ETR_latest_compressed.joblib"
+# handle pka model downloading.
+# Models are <name>.joblib files in the models/ directory of the pkaPrediction
+# repository (e.g. etr1.joblib, etr2.joblib). Each one is downloaded once and
+# cached in $HOME/.cache/molscrub/ under the same file name.
+MODEL_BASE_URL = "https://github.com/forlilab/pkaPrediction/raw/refs/heads/main/models/"
+DEFAULT_MODEL = "etr2"
 
 CACHE_DIR = Path.home() / ".cache" / "molscrub"
-MODEL_PATH = CACHE_DIR / MODEL_FILENAME
 
 
-def download_model():
+def model_filename(model_name=DEFAULT_MODEL):
     """
-    Download pKa model and store in chace directory
-    `$HOME/.cache/molscrub`
+    File name of a model: "etr1" or "etr1.joblib" -> "etr1.joblib".
+    Only plain file names are accepted (no directories), as the name is
+    used both in the download URL and in the cache path.
     """
+    name = str(model_name).strip()
+    if not name.endswith(".joblib"):
+        name += ".joblib"
+    if not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*", name):
+        raise ValueError(
+            f"invalid pKa model name {model_name!r}: expected a file name "
+            "such as 'etr1' or 'etr1.joblib'")
+    return name
+
+
+def model_path(model_name=DEFAULT_MODEL):
+    """Location of a model in the cache directory."""
+    return CACHE_DIR / model_filename(model_name)
+
+
+def model_url(model_name=DEFAULT_MODEL):
+    """Download URL of a model."""
+    return MODEL_BASE_URL + model_filename(model_name)
+
+
+def download_model(model_name=DEFAULT_MODEL):
+    """
+    Download pKa model `model_name` and store it in the cache directory
+    `$HOME/.cache/molscrub`. Returns the path of the cached file.
+    """
+    url = model_url(model_name)
+    path = model_path(model_name)
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
     print()
-    print("Downloading pickled ML model (one time only) from:")
-    print(MODEL_URL)
-    print("This will be saved in $HOME/.cache/molscrub/")
+    print(f"Downloading pKa ML model {path.name} (one time only) from:")
+    print(url)
+    print(f"This will be saved in {CACHE_DIR}")
     print()
 
-    with tempfile.NamedTemporaryFile(delete=False) as tmp_file:
-        urllib.request.urlretrieve(MODEL_URL, tmp_file.name)
-        tmp_path = Path(tmp_file.name)
+    # download next to the final file and rename it when complete, so an
+    # interrupted or failed download never leaves a partial model in the cache
+    fd, tmp_name = tempfile.mkstemp(dir=CACHE_DIR, prefix=path.name, suffix=".part")
+    os.close(fd)
+    try:
+        urllib.request.urlretrieve(url, tmp_name)
+    except urllib.error.HTTPError as err:
+        Path(tmp_name).unlink(missing_ok=True)
+        if err.code == 404:
+            raise FileNotFoundError(
+                f"pKa model {path.name!r} not found at {url}") from err
+        raise
+    except BaseException:
+        Path(tmp_name).unlink(missing_ok=True)
+        raise
+    os.replace(tmp_name, path)
+    return path
 
-    shutil.move(str(tmp_path), MODEL_PATH)
 
-
-def verify_model():
+def verify_model(model_name=DEFAULT_MODEL):
     """
-    Check if model is in cach directory. If not, download. 
+    Check if model `model_name` is in the cache directory. If not, download it.
+    Returns the path of the cached file.
     """
-    if not MODEL_PATH.exists():
-        download_model()
-    else:
-        print()
-        print("pKa ML model found: ", MODEL_PATH)
-        print("download skipped")
-        print()
+    path = model_path(model_name)
+    if not path.exists():
+        return download_model(model_name)
+    print()
+    print("pKa ML model found: ", path)
+    print("download skipped")
+    print()
+    return path
 
 
-def load_model():
+def load_model(model_name=DEFAULT_MODEL):
     """
-    Load and return etr1 model. Checks if it's available and 
-    downloads into .cache directory of it's not. 
+    Load and return pKa model `model_name` (e.g. "etr1", "etr2" or
+    "etr2.joblib"). Downloads it into the cache directory if it is not
+    there yet.
     """
-    verify_model()
-    model = joblib.load(MODEL_PATH)
-    return model
+    print("jani debug model name", model_name)
+    return joblib.load(verify_model(model_name))
 
 
 class Scrub:
@@ -114,7 +160,7 @@ class Scrub:
         
         # this is needed if using API instead of CLI
         if pka_model != "rules" and model_file == None:
-            model_file = load_model()
+            model_file = load_model(pka_model)
 
         if pka_fname is None:
             self.acid_base_conjugator = AcidBaseConjugator.from_default_data_files(model=model_file)

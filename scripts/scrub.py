@@ -93,10 +93,10 @@ acidbase.add_argument("--ph_low", help="low end of pH range (superseeds --ph)", 
 acidbase.add_argument("--ph_high", help="high end of pH range (superseeds --ph)", type=float)
 acidbase.add_argument("--pka_fname", help="file with SMARTS reactions for acid-base conjugation")
 acidbase.add_argument("--tauto_fname", help="file with SMARTS reactions and rules for tautomerism")
-acidbase.add_argument("--pka_model", default="rules", choices=["rules", "etr1"],
-                      help="method to calculate pka: [\"rules\" (default),\"etr1\"].\n" + 
+acidbase.add_argument("--pka_model", default="rules", choices=["rules", "etr1", "etr2"],
+                      help="method to calculate pka: [\"rules\" (default),\"etrn\"].\n" + 
                       "\"rules\" uses predetermined set of pka reactions for protonation.\n" +
-                      "etr1 is an ML model for pKa determination " 
+                      "etrn is an ML model for pKa determination. latest is usually better" 
                       )
 
 
@@ -266,7 +266,7 @@ if args.pka_model != "rules" and args.pka_fname != None:
 
 # read the model here to avoid reading in parallel
 if args.pka_model != "rules":
-    model_file = load_model()
+    model_file = load_model(args.pka_model)
 else:
     model_file = None
  
