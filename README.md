@@ -12,6 +12,7 @@ What happens:
  - convert boats to chairs (6-member rings) and enumerate both chair states
  - enumerate chiral centers (not implemented right now)
 
+If you use Molscrub in your research, please cite: [MolScrub: An Open-Source Tool to Generate Conformers and Protonate Drug-like Molecules](https://doi.org/10.1021/acs.jcim.6c02799)
 
 # Installation
 Direct installation:
